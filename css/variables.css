@@ -3,10 +3,10 @@
   --bg-app: #f8fafc;
   --bg-surface: #ffffff;
   --bg-hover: #f1f5f9;
-  
+
   --text-main: #0f172a;
   --text-muted: #64748b;
-  
+
   --primary: #2563eb;
   --primary-light: #eff6ff;
   --border: #e2e8f0;
@@ -17,9 +17,31 @@
   --status-review: #ef4444;
   --status-mastered: #10b981;
 
+  /* Matrice de maîtrise (gris = non vu, rouge = à revoir, bleu = en cours, vert = maîtrisé) */
+  --tile-todo: #e2e8f0;
+  --tile-review: #ef4444;
+  --tile-progress: #3b82f6;
+  --tile-mastered: #10b981;
+
+  /* Indicateur de rythme */
+  --pace-ahead: #047857;
+  --pace-ahead-bg: #d1fae5;
+  --pace-ontrack: #1d4ed8;
+  --pace-ontrack-bg: #dbeafe;
+  --pace-late: #b91c1c;
+  --pace-late-bg: #fee2e2;
+
+  /* Retours de quiz */
+  --answer-correct-bg: #d1fae5;
+  --answer-correct-border: #10b981;
+  --answer-wrong-bg: #fee2e2;
+  --answer-wrong-border: #ef4444;
+
   /* Dimensions & Espacements */
   --sidebar-width: 240px;
   --mobile-nav-height: 64px;
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --tap-min: 48px;
   --radius: 10px;
   --shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
 

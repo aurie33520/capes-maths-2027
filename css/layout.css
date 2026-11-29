@@ -4,11 +4,24 @@
   padding: 0;
 }
 
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
 body {
   font-family: var(--font-sans);
   background-color: var(--bg-app);
   color: var(--text-main);
   line-height: 1.5;
+}
+
+button {
+  font-family: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 
 .app-container {
@@ -29,6 +42,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 2rem;
+  overflow-y: auto;
 }
 
 .brand {
@@ -90,10 +104,16 @@ body {
   font-weight: 600;
 }
 
+/* Sur ordinateur : libellé complet ; le libellé court est réservé au mobile */
+.nav-label-short {
+  display: none;
+}
+
 /* Contenu principal */
 .main-content {
   margin-left: var(--sidebar-width);
   flex: 1;
+  min-width: 0;
   padding: 2rem;
   max-width: 1100px;
 }
@@ -111,7 +131,7 @@ body {
   color: var(--text-muted);
 }
 
-/* Adaptation Mobile (< 768px) */
+/* Adaptation Mobile (< 768px) : barre de navigation inférieure fixe */
 @media (max-width: 768px) {
   .sidebar {
     top: auto;
@@ -119,12 +139,14 @@ body {
     left: 0;
     right: 0;
     width: 100%;
-    height: var(--mobile-nav-height);
+    height: calc(var(--mobile-nav-height) + var(--safe-bottom));
     flex-direction: row;
-    padding: 0;
+    padding: 0 0 var(--safe-bottom) 0;
+    gap: 0;
     border-right: none;
     border-top: 1px solid var(--border);
     z-index: 100;
+    overflow: visible;
   }
 
   .brand {
@@ -135,20 +157,58 @@ body {
     flex-direction: row;
     width: 100%;
     justify-content: space-around;
-    align-items: center;
+    align-items: stretch;
     gap: 0;
   }
 
+  .nav-list > li {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+  }
+
   .nav-link {
+    flex: 1;
     flex-direction: column;
-    gap: 0.2rem;
-    padding: 0.5rem;
-    font-size: 0.75rem;
+    justify-content: center;
+    gap: 0.1rem;
+    padding: 0.35rem 0.1rem;
+    border-radius: 0;
+    font-size: 0.66rem;
+    text-align: center;
+    line-height: 1.15;
+  }
+
+  .nav-icon {
+    font-size: 1.25rem;
+    line-height: 1;
+  }
+
+  .nav-label {
+    display: none;
+  }
+
+  .nav-label-short {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .main-content {
     margin-left: 0;
-    margin-bottom: var(--mobile-nav-height);
     padding: 1.25rem;
+    padding-bottom: calc(var(--mobile-nav-height) + var(--safe-bottom) + 1.25rem);
+  }
+
+  .page-header h1 {
+    font-size: 1.5rem;
+  }
+
+  /* Mode Nomade : plus d'espace utile pour une utilisation à une main */
+  body[data-route="nomade"] .main-content {
+    padding: 0.75rem;
+    padding-bottom: calc(var(--mobile-nav-height) + var(--safe-bottom) + 0.75rem);
   }
 }

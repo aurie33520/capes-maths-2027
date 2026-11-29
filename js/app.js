@@ -3,73 +3,75 @@ import { renderSyllabus } from './views/syllabus.js';
 import { renderDashboard } from './views/dashboard.js';
 import { renderSettings } from './views/settings.js';
 import { renderExercises } from './views/exercises.js';
+import { renderErrors } from './views/errors.js';
+import { renderMockExam } from './views/mock-exam.js';
+import { renderNomad } from './views/nomad.js';
 
-const placeholderViews = {
-  dashboard: (container) => {
-    container.innerHTML = `
-      <div class="page-header">
-        <h1>Tableau de bord</h1>
-        <p>Vue d'ensemble de ta préparation au CAPES 2027.</p>
-      </div>
-      <p>Nous construirons les statistiques à l'étape suivante !</p>
-    `;
-  },
-  exercices: (container) => {
-    container.innerHTML = `
-      <div class="page-header">
-        <h1>Banque d'exercices</h1>
-        <p>Entraînement ciblé par chapitre et difficulté.</p>
-      </div>
-      <p>La liste des exercices apparaîtra ici.</p>
-    `;
-  },
-  parametres: (container) => {
-    container.innerHTML = `
-      <div class="page-header">
-        <h1>Données & Réglages</h1>
-        <p>Sauvegarde locale et export JSON.</p>
-      </div>
-      <p>Les boutons d'export/import apparaîtront ici.</p>
-    `;
-  }
-};
-
+// Rendu KaTeX : à appeler après tout rendu DOM contenant des formules
 function renderMath(container) {
   if (window.renderMathInElement) {
-    renderMathInElement(container, {
+    window.renderMathInElement(container, {
       delimiters: [
         { left: '$$', right: '$$', display: true },
         { left: '$', right: '$', display: false }
-      ]
+      ],
+      throwOnError: false
     });
   }
 }
 
+// Table des routes : route -> fonction de rendu (container, mathCallback)
+const ROUTES = {
+  dashboard: renderDashboard,
+  nomade: renderNomad,
+  programme: renderSyllabus,
+  exercices: renderExercises,
+  erreurs: renderErrors,
+  sujets: renderMockExam,
+  parametres: renderSettings
+};
+
+function renderLoadError(container) {
+  container.innerHTML = `
+    <div class="card" style="border-left: 4px solid var(--status-review);">
+      <h2 style="font-size: 1.1rem; margin-bottom: 0.5rem;">Données du programme introuvables</h2>
+      <p style="color: var(--text-muted); margin-bottom: 1rem;">
+        Impossible de charger <code>data/programme.json</code> ou <code>data/exercices.json</code>
+        (${store.loadError}). Vérifie ta connexion ou que l'application a déjà été ouverte une fois en ligne.
+      </p>
+      <button type="button" class="btn-primary" id="btn-reload">Réessayer</button>
+    </div>
+  `;
+  document.getElementById('btn-reload').addEventListener('click', () => window.location.reload());
+}
+
 function router() {
-  const hash = window.location.hash.slice(1) || 'dashboard';
+  const requested = window.location.hash.slice(1);
+  const route = ROUTES[requested] ? requested : 'dashboard';
   const viewContainer = document.getElementById('app-view');
 
+  // Libère les ressources de la vue précédente (minuteurs de séance, etc.)
+  if (typeof store.viewCleanup === 'function') {
+    try { store.viewCleanup(); } catch (err) { console.warn('Nettoyage de vue :', err); }
+  }
+  store.viewCleanup = null;
+
+  document.body.dataset.route = route;
   document.querySelectorAll('.nav-link').forEach(link => {
-    link.classList.toggle('active', link.dataset.route === hash);
+    const active = link.dataset.route === route;
+    link.classList.toggle('active', active);
+    if (active) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
   });
 
-  const mathCallback = () => renderMath(viewContainer);
-
-  switch (hash) {
-    case 'programme':
-      renderSyllabus(viewContainer, mathCallback);
-      break;
-    case 'exercices':
-      renderExercises(viewContainer, mathCallback);
-      break;
-    case 'parametres':
-      renderSettings(viewContainer);
-      break;
-    case 'dashboard':
-    default:
-      renderDashboard(viewContainer, mathCallback);
-      break;
+  if (store.loadError) {
+    renderLoadError(viewContainer);
+    return;
   }
+
+  const mathCallback = () => renderMath(viewContainer);
+  ROUTES[route](viewContainer, mathCallback);
+  window.scrollTo(0, 0);
 }
 
 async function bootstrap() {

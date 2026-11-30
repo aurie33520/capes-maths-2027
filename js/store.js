@@ -58,7 +58,8 @@ const defaultUserState = {
   planning: {
     mode: 'sequentiel',     // 'sequentiel' (ordre du programme) | 'alternance' (alternance entre domaines)
     assignment: null,       // null = planning de base ; sinon { [notionId]: numéroDeSemaine } après « Recalculer »
-    recalculeLe: null       // date ISO du dernier recalcul
+    recalculeLe: null,      // date ISO du dernier recalcul
+    updatedAt: null         // dernière modification (synchronisation entre appareils)
   },
   nomade: {
     quiz:   { answered: 0, correct: 0 },
@@ -69,7 +70,12 @@ const defaultUserState = {
   },
   preferences: {
     cibleSeance: 'semaine'  // 'semaine' | 'revisions'
-  }
+  },
+
+  // --- Synchronisation entre appareils ---
+  erreursSupprimees: [],    // identifiants d'erreurs supprimées (propagées aux autres appareils)
+  reglagesUpdatedAt: null,  // dernière modification de l'objectif hebdo / des préférences
+  resetAt: null             // date de la dernière réinitialisation complète
 };
 
 function isPlainObject(v) {
@@ -94,6 +100,7 @@ function migrateState(raw) {
     maitriseNotions: isPlainObject(raw.maitriseNotions) ? raw.maitriseNotions : {},
     historiqueExercices: isPlainObject(raw.historiqueExercices) ? raw.historiqueExercices : {},
     erreurs: Array.isArray(raw.erreurs) ? raw.erreurs : [],
+    erreursSupprimees: Array.isArray(raw.erreursSupprimees) ? raw.erreursSupprimees : [],
     cartes: isPlainObject(raw.cartes) ? raw.cartes : {},
     planning: { ...base.planning, ...(isPlainObject(raw.planning) ? raw.planning : {}) },
     nomade: {
@@ -134,6 +141,7 @@ class Store {
     this.userState = this.loadUserState();
     this.pendingNavigation = null; // Ouvrir directement une notion ou un exercice depuis une autre vue
     this.viewCleanup = null;       // Fonction appelée par le routeur avant de quitter une vue (minuteurs…)
+    this.listeners = new Set();    // Abonnés aux modifications (synchronisation)
   }
 
   async init() {
@@ -192,6 +200,33 @@ class Store {
     } catch (err) {
       console.error('Sauvegarde locale impossible :', err);
     }
+    this.listeners.forEach(fn => {
+      try { fn(); } catch (err) { console.error(err); }
+    });
+  }
+
+  // S'abonner aux modifications locales ; renvoie la fonction de désabonnement
+  onChange(fn) {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  // Applique un état issu de la synchronisation : sauvegarde locale SANS déclencher de nouvelle synchro
+  applyRemoteState(state) {
+    this.userState = migrateState(state);
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.userState));
+    } catch (err) {
+      console.error('Sauvegarde locale impossible :', err);
+    }
+  }
+
+  // Réinitialisation complète : la date resetAt permet aux autres appareils de s'aligner à la synchro
+  resetAll() {
+    const fresh = structuredClone(defaultUserState);
+    fresh.resetAt = new Date().toISOString();
+    this.userState = fresh;
+    this.saveUserState();
   }
 
   // --- NAVIGATION ENTRE VUES ---
@@ -348,7 +383,8 @@ class Store {
       domaineId,
       type,
       description,
-      resolved: false
+      resolved: false,
+      updatedAt: new Date().toISOString()
     });
     this.saveUserState();
   }
@@ -375,12 +411,14 @@ class Store {
     const err = this.userState.erreurs.find(e => e.id === errorId);
     if (err) {
       err.resolved = !err.resolved;
+      err.updatedAt = new Date().toISOString();
       this.saveUserState();
     }
   }
 
   deleteError(errorId) {
     this.userState.erreurs = this.userState.erreurs.filter(e => e.id !== errorId);
+    this.userState.erreursSupprimees.push(errorId);
     this.saveUserState();
   }
 
@@ -428,6 +466,7 @@ class Store {
 
   setWeeklyGoal(minutes) {
     this.userState.objectifHebdoMinutes = Number(minutes);
+    this.userState.reglagesUpdatedAt = new Date().toISOString();
     this.saveUserState();
   }
 
@@ -448,7 +487,7 @@ class Store {
   }
 
   setPlanning(patch) {
-    this.userState.planning = { ...this.userState.planning, ...patch };
+    this.userState.planning = { ...this.userState.planning, ...patch, updatedAt: new Date().toISOString() };
     this.saveUserState();
   }
 
@@ -458,6 +497,7 @@ class Store {
 
   setPreference(key, value) {
     this.userState.preferences[key] = value;
+    this.userState.reglagesUpdatedAt = new Date().toISOString();
     this.saveUserState();
   }
 

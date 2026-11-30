@@ -1,4 +1,5 @@
-import { store } from '../store.js';
+import { store, todayISO, ERROR_CAUSES } from '../store.js';
+import { getTodayContext } from '../planner.js';
 
 // États possibles de la vue : 'config' | 'exam' | 'review'
 let examPhase = 'config';
@@ -6,11 +7,21 @@ let currentExam = {
   durationMinutes: 60,
   exercises: [],
   evaluations: {}, // { [exoId]: 'success' | 'partial' | 'failed' }
+  causes: {},      // { [exoId]: causeId } : cause d'échec déjà ajoutée au carnet d'erreurs
   elapsedSeconds: 0,
+  startedAt: null, // horodatage de départ : le temps continue de s'écouler même si on change de page
+  finishedAt: null,
   sessionLogged: false
 };
 
 let countdownInterval = null;
+
+// Temps écoulé calculé à partir des horodatages (fiable même si le navigateur ralentit les minuteurs)
+function getElapsedSeconds() {
+  if (!currentExam.startedAt) return currentExam.elapsedSeconds || 0;
+  const end = currentExam.finishedAt || Date.now();
+  return Math.max(0, Math.floor((end - currentExam.startedAt) / 1000));
+}
 
 function clearExamTimer() {
   if (countdownInterval) {
@@ -29,27 +40,42 @@ function formatCountdown(remainingSeconds) {
   return h > 0 ? `${prefix}${h}h${m}:${s}` : `${prefix}${m}:${s}`;
 }
 
-// Algorithme de sélection aléatoire pondérée des exercices
-function generateExerciseSelection({ count, selectedDomains, prioritizeWeak }) {
-  let pool = store.exercices.filter(exo => selectedDomains.includes(exo.domaineId));
-
+// Sélection aléatoire pondérée des exercices :
+// - prioritizeWeak : révisions dues, puis exercices à refaire / partiels / non faits, réussis en dernier
+// - focusWeek : exercices portant sur les notions de la semaine du planning (et rattrapage) en premier
+function generateExerciseSelection({ count, selectedDomains, prioritizeWeak, focusWeek }) {
+  const pool = store.exercices.filter(exo => selectedDomains.includes(exo.domaineId));
   if (pool.length === 0) return [];
 
-  // Mélange aléatoire (Fisher-Yates)
+  const today = todayISO();
+  const priorityScore = { failed: 1, partial: 2, todo: 3, success: 4 };
+
+  const weekNotionIds = new Set();
+  if (focusWeek) {
+    const ctx = getTodayContext(today);
+    [...ctx.weekEntries, ...ctx.catchUpEntries].forEach(e => weekNotionIds.add(e.notion.id));
+  }
+
+  const score = (exo) => {
+    let value = 0;
+    if (prioritizeWeak) {
+      const prog = store.getExerciseProgress(exo.id);
+      value += priorityScore[prog.dernierStatut] || 3;
+      if (prog.nextReviewDate && prog.nextReviewDate <= today) value -= 10;
+    }
+    if (focusWeek && Array.isArray(exo.notionIds) && exo.notionIds.some(id => weekNotionIds.has(id))) value -= 5;
+    return value;
+  };
+
+  // Mélange aléatoire (Fisher-Yates), puis tri stable par priorité
   const shuffled = [...pool];
   for (let i = shuffled.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
   }
 
-  if (prioritizeWeak) {
-    // Trie pour mettre en avant 'failed', puis 'partial', puis 'todo', et 'success' en dernier
-    const priorityScore = { failed: 1, partial: 2, todo: 3, success: 4 };
-    shuffled.sort((a, b) => {
-      const statA = store.getExerciseProgress(a.id).dernierStatut;
-      const statB = store.getExerciseProgress(b.id).dernierStatut;
-      return (priorityScore[statA] || 3) - (priorityScore[statB] || 3);
-    });
+  if (prioritizeWeak || focusWeek) {
+    shuffled.sort((a, b) => score(a) - score(b));
   }
 
   return shuffled.slice(0, Math.min(count, shuffled.length));
@@ -69,7 +95,8 @@ export function renderMockExam(container, rerenderMath) {
 
 // --- PHASE 1 : CONFIGURATION DU SUJET ---
 function renderExamConfig(container, rerenderMath) {
-  const domaines = store.programme.domaines;
+
+    const domaines = store.programme.domaines;
 
   const domainCheckboxes = domaines.map(d => {
     const countInDomain = store.exercices.filter(e => e.domaineId === d.id).length;
@@ -121,7 +148,12 @@ function renderExamConfig(container, rerenderMath) {
 
         <label style="display: flex; align-items: center; gap: 0.6rem; cursor: pointer; font-weight: 500;">
           <input type="checkbox" id="exam-prioritize-weak" checked>
-          Prioriser mes lacunes (exercices non faits ou à refaire en premier)
+          Prioriser mes lacunes (révisions dues, exercices non faits ou à refaire en premier)
+        </label>
+
+        <label style="display: flex; align-items: center; gap: 0.6rem; cursor: pointer; font-weight: 500;">
+          <input type="checkbox" id="exam-focus-week" checked>
+          Cibler le planning de la semaine (chapitres de la semaine et rattrapage en premier)
         </label>
 
         <div id="exam-config-error" style="color: var(--status-review); font-size: 0.9rem; display: none;"></div>
@@ -138,6 +170,7 @@ function renderExamConfig(container, rerenderMath) {
     const duration = Number(document.getElementById('exam-duration').value);
     const count = Number(document.getElementById('exam-count').value);
     const prioritizeWeak = document.getElementById('exam-prioritize-weak').checked;
+    const focusWeek = document.getElementById('exam-focus-week').checked;
     const selectedDomains = Array.from(document.querySelectorAll('input[name="exam-domain"]:checked'))
       .map(cb => cb.value);
 
@@ -148,7 +181,7 @@ function renderExamConfig(container, rerenderMath) {
       return;
     }
 
-    const selectedExos = generateExerciseSelection({ count, selectedDomains, prioritizeWeak });
+    const selectedExos = generateExerciseSelection({ count, selectedDomains, prioritizeWeak, focusWeek });
     if (selectedExos.length === 0) {
       errorBox.textContent = 'Aucun exercice disponible dans les domaines sélectionnés.';
       errorBox.style.display = 'block';
@@ -159,7 +192,10 @@ function renderExamConfig(container, rerenderMath) {
       durationMinutes: duration,
       exercises: selectedExos,
       evaluations: {},
+      causes: {},
       elapsedSeconds: 0,
+      startedAt: Date.now(),
+      finishedAt: null,
       sessionLogged: false
     };
     examPhase = 'exam';
@@ -198,7 +234,7 @@ function renderActiveExam(container, rerenderMath) {
 
       <div style="display: flex; align-items: center; gap: 1rem;">
         <div class="timer-bar" style="font-size: 1.1rem;">
-          ⏳ <span id="exam-countdown">${formatCountdown(totalSeconds - currentExam.elapsedSeconds)}</span>
+          ⏳ <span id="exam-countdown">${formatCountdown(totalSeconds - getElapsedSeconds())}</span>
         </div>
         <button id="btn-finish-exam" class="btn-primary">Terminer et corriger</button>
       </div>
@@ -207,9 +243,10 @@ function renderActiveExam(container, rerenderMath) {
     ${exercisesHTML}
   `;
 
+  // Quitter la page coupe seulement l'affichage : le chronomètre repose sur l'horodatage de départ
+  store.viewCleanup = clearExamTimer;
   countdownInterval = setInterval(() => {
-    currentExam.elapsedSeconds++;
-    const remaining = totalSeconds - currentExam.elapsedSeconds;
+    const remaining = totalSeconds - getElapsedSeconds();
     const display = document.getElementById('exam-countdown');
     if (display) {
       display.textContent = formatCountdown(remaining);
@@ -219,6 +256,8 @@ function renderActiveExam(container, rerenderMath) {
 
   document.getElementById('btn-finish-exam').addEventListener('click', () => {
     clearExamTimer();
+    currentExam.finishedAt = Date.now();
+    currentExam.elapsedSeconds = getElapsedSeconds();
     examPhase = 'review';
     renderMockExam(container, rerenderMath);
   });
@@ -226,9 +265,25 @@ function renderActiveExam(container, rerenderMath) {
   rerenderMath();
 }
 
+// Qualification rapide de la cause d'un échec (alimente le carnet d'erreurs en un clic)
+function causePromptHTML(exo, evalStatus) {
+  if (evalStatus !== 'failed') return '';
+  const saved = currentExam.causes[exo.id] || null;
+  return `
+    <div class="cause-prompt">
+      <strong style="font-size: 0.9rem;">Qu'est-ce qui a coincé ? (un clic l'ajoute au carnet d'erreurs)</strong>
+      <div class="cause-chips">
+        ${ERROR_CAUSES.map(c => `
+          <button type="button" class="cause-chip ${saved === c.id ? 'active' : ''}"
+                  data-cause-exo="${exo.id}" data-cause="${c.id}">${c.label}</button>`).join('')}
+      </div>
+      ${saved ? `<p style="font-size: 0.85rem; margin-top: 0.5rem;">✅ Ajouté au carnet d'erreurs.</p>` : ''}
+    </div>`;
+}
+
 // --- PHASE 3 : CORRECTION ET BILAN ---
 function renderExamReview(container, rerenderMath) {
-  const actualMinutes = Math.max(1, Math.round(currentExam.elapsedSeconds / 60));
+  const actualMinutes = Math.max(1, Math.round(getElapsedSeconds() / 60));
   const totalExos = currentExam.exercises.length;
   const evaluatedCount = Object.keys(currentExam.evaluations).length;
   const successCount = Object.values(currentExam.evaluations).filter(v => v === 'success').length;
@@ -258,6 +313,7 @@ function renderExamReview(container, rerenderMath) {
             <button class="status-btn ${evalStatus === 'success' ? 'active' : ''}" data-status="mastered" data-exo-eval="${exo.id}" data-val="success">✅ Réussi</button>
           </div>
         </div>
+        ${causePromptHTML(exo, evalStatus)}
       </div>
     `;
   }).join('');
@@ -297,12 +353,25 @@ function renderExamReview(container, rerenderMath) {
     });
   });
 
+  // Qualification rapide des erreurs
+  document.querySelectorAll('[data-cause-exo]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const exoId = btn.dataset.causeExo;
+      if (currentExam.causes[exoId]) return; // une seule entrée par exercice
+      const exo = currentExam.exercises.find(x => x.id === exoId);
+      if (store.addQuickError(exo, btn.dataset.cause)) {
+        currentExam.causes[exoId] = btn.dataset.cause;
+        renderExamReview(container, rerenderMath);
+      }
+    });
+  });
+
   // Enregistrement du temps de travail
   const btnLog = document.getElementById('btn-log-exam-time');
   if (btnLog) {
     btnLog.addEventListener('click', () => {
       const firstDomain = currentExam.exercises[0]?.domaineId || 'algebre';
-      store.addSession(actualMinutes, firstDomain, `Sujet blanc (${totalExos} exercices)`);
+      store.addSession(actualMinutes, firstDomain, `Sujet blanc (${totalExos} exercices)`, 'sujet');
       currentExam.sessionLogged = true;
       renderExamReview(container, rerenderMath);
     });

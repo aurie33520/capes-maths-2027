@@ -69,13 +69,118 @@ function allNotionEntries() {
 // CARTES THÉORÈMES / DÉFINITIONS
 // ============================================================
 
-// Carte : { id, kind, notionId, notionTitre, chapitreId, chapitreTitre, domaineId, front, amorce, back }
+// ------------------------------------------------------------------
+// Cartes « à trous » : on montre l'énoncé avec la partie à retrouver masquée
+// (conclusion d'un théorème, second membre d'une égalité, contenu d'une définition),
+// pour qu'il n'y ait jamais d'ambiguïté sur ce qui est demandé.
+// ------------------------------------------------------------------
+
+const THEOREM_MARKERS = [/\balors\b/i, /\bsi et seulement si\b/i, /\bssi\b/i, /\bon a\b/i, /\bdonc\b/i, /\bv[ée]rifie(?:nt)?\b/i];
+const DEFINITION_MARKERS = [/\bsi et seulement si\b/i, /\bssi\b/i, /\bd[ée]signe(?:nt)?\b/i, /\bappelle(?:nt)?\b/i, /\b(?:est|sont)\b/i];
+const MATH_OPERATORS = ['\\Longleftrightarrow', '\\Leftrightarrow', '\\iff', '\\Longrightarrow', '\\Rightarrow', '\\implies'];
+
+// Découpe un texte en segments « texte » / « formule » ($...$ ou $$...$$)
+function segmentize(text) {
+  const re = /\$\$[\s\S]+?\$\$|\$[^$]+?\$/g;
+  const segs = [];
+  let last = 0;
+  let m;
+  while ((m = re.exec(text))) {
+    if (m.index > last) segs.push({ type: 'text', raw: text.slice(last, m.index) });
+    const raw = m[0];
+    const delim = raw.startsWith('$$') ? '$$' : '$';
+    segs.push({ type: 'math', raw, delim, content: raw.slice(delim.length, raw.length - delim.length) });
+    last = m.index + raw.length;
+  }
+  if (last < text.length) segs.push({ type: 'text', raw: text.slice(last) });
+  return segs;
+}
+
+// Premier « = » ou « ⇔ / ⇒ » situé hors accolades (donc pas dans \sum_{k=0}^n)
+function findMathOperator(content) {
+  let depth = 0;
+  for (let i = 0; i < content.length; i++) {
+    const ch = content[i];
+    if (ch === '\\') {
+      if (content[i + 1] === '{' || content[i + 1] === '}') { i++; continue; }
+      if (depth === 0) {
+        for (const op of MATH_OPERATORS) {
+          if (content.startsWith(op, i)) return { index: i, length: op.length };
+        }
+      }
+    } else if (ch === '{') {
+      depth++;
+    } else if (ch === '}') {
+      depth--;
+    } else if (ch === '=' && depth === 0 && !(i > 0 && '<>!'.includes(content[i - 1]))) {
+      return { index: i, length: 1 };
+    }
+  }
+  return null;
+}
+
+// Retourne { prefix, answer } ou null si aucun découpage fiable n'est trouvé
+function buildCloze(body, kind) {
+  const segs = segmentize(body);
+  const markers = kind === 'theoreme' ? THEOREM_MARKERS : DEFINITION_MARKERS;
+
+  // 1) Mot-clé dans le texte (« alors », « si et seulement si », « est »…)
+  for (const re of markers) {
+    let offset = 0;
+    for (const seg of segs) {
+      if (seg.type === 'text') {
+        const m = re.exec(seg.raw);
+        if (m) {
+          const cut = offset + m.index + m[0].length;
+          const prefix = body.slice(0, cut).trim();
+          const answer = body.slice(cut).replace(/^[\s,:;]+/, '').trim();
+          if (prefix.length >= 12 && answer.length >= 3) return { prefix, answer };
+        }
+      }
+      offset += seg.raw.length;
+    }
+  }
+
+  // 2) Opérateur dans une formule : on masque le second membre
+  let offset = 0;
+  for (const seg of segs) {
+    if (seg.type === 'math') {
+      const op = findMathOperator(seg.content);
+      if (op) {
+        const lhs = seg.content.slice(0, op.index + op.length);
+        const rhs = seg.content.slice(op.index + op.length);
+        if (lhs.trim().length >= 3 && rhs.trim().length >= 1) {
+          return {
+            prefix: `${body.slice(0, offset)}${seg.delim}${lhs}${seg.delim}`.trim(),
+            answer: `${seg.delim}${rhs.trim()}${seg.delim}${body.slice(offset + seg.raw.length)}`.trim()
+          };
+        }
+      }
+    }
+    offset += seg.raw.length;
+  }
+  return null;
+}
+
+// Carte : { id, kind, kindLabel, notionId, notionTitre, chapitreId, chapitreTitre, domaineId,
+//           title, front, frontHTML, answer, cloze, consigne, back }
 export function makeCard(kind, text, index, entry) {
   const clean = String(text).trim();
   const label = kind === 'theoreme' ? 'Théorème' : 'Définition';
-  const split = splitAtFirstColon(clean);
 
-  const card = {
+  // « Distributivité : $a(b+c)=ab+ac$ » -> titre « Distributivité » + corps de l'énoncé
+  let head = null;
+  let body = clean;
+  const split = splitAtFirstColon(clean);
+  if (split && split.head.length >= 3 && split.head.length <= 80 && split.body.length >= 10) {
+    head = split.head;
+    body = split.body;
+  }
+
+  const cloze = buildCloze(body, kind);
+  const title = head || entry.notion.titre;
+
+  return {
     id: `${entry.notion.id}|${kind === 'theoreme' ? 't' : 'd'}|${index}`,
     kind,
     kindLabel: label,
@@ -84,17 +189,34 @@ export function makeCard(kind, text, index, entry) {
     chapitreId: entry.chapitre.id,
     chapitreTitre: entry.chapitre.titre,
     domaineId: entry.domaine.id,
+    title,
+    front: title,
+    cloze: Boolean(cloze),
+    frontHTML: cloze ? `${cloze.prefix} <span class="cloze">[ … ]</span>` : null,
+    answer: cloze ? cloze.answer : null,
+    consigne: cloze
+      ? 'Complète de tête la partie masquée.'
+      : (kind === 'theoreme'
+        ? 'Énonce de mémoire ce théorème : hypothèses ET conclusion.'
+        : 'Énonce de mémoire cette définition complète.'),
     back: clean
   };
+}
 
-  if (split && split.head.length >= 3 && split.body.length >= 10) {
-    card.front = `${split.head} : …`;
-    card.amorce = null;
-  } else {
-    card.front = `${label} — ${entry.notion.titre}`;
-    card.amorce = safeCut(clean, 70);
-  }
-  return card;
+// Face d'une carte (utilisée par les séances express et le mode nomade)
+export function renderCardFace(card, revealed) {
+  const chapitre = String(card.chapitreTitre ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  return `
+    <span class="flip-kind">${card.kindLabel} • ${chapitre}</span>
+    <div class="flip-title">${card.title}</div>
+    <div class="flip-consigne">${card.consigne}</div>
+    ${card.frontHTML ? `<div class="flip-front">${card.frontHTML}</div>` : ''}
+    ${revealed ? `
+      <div class="flip-back">
+        ${card.cloze ? `<div class="flip-answer-label">À retrouver</div><div class="flip-answer">${card.answer}</div><div class="flip-answer-label">Énoncé complet</div>` : ''}
+        <div>${card.back}</div>
+      </div>` : ''}
+  `;
 }
 
 export function extractCards(entries = allNotionEntries()) {

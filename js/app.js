@@ -6,6 +6,7 @@ import { renderExercises } from './views/exercises.js';
 import { renderErrors } from './views/errors.js';
 import { renderMockExam } from './views/mock-exam.js';
 import { renderNomad } from './views/nomad.js';
+import { handleAuthRedirect, startSync } from './sync.js';
 
 // Rendu KaTeX : à appeler après tout rendu DOM contenant des formules
 function renderMath(container) {
@@ -75,9 +76,19 @@ function router() {
 }
 
 async function bootstrap() {
+  // Retour de la connexion Google : à traiter avant le routeur (les jetons sont dans le hash)
+  await handleAuthRedirect();
   await store.init();
   router();
+  startSync();
 }
 
 window.addEventListener('hashchange', router);
+
+// Après une synchro qui a modifié les données locales : on rafraîchit l'accueil ou les réglages,
+// sauf si une séance chronométrée est en cours (store.viewCleanup actif)
+window.addEventListener('capes:sync-applied', () => {
+  const route = window.location.hash.slice(1) || 'dashboard';
+  if ((route === 'dashboard' || route === 'parametres') && !store.viewCleanup) router();
+});
 window.addEventListener('DOMContentLoaded', bootstrap);

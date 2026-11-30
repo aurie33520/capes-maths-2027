@@ -1,5 +1,5 @@
 import { store } from '../store.js';
-import { buildReflexQuiz, buildFlashDeck, buildTrapQuiz, applyCardResult } from '../session-builder.js';
+import { buildReflexQuiz, buildFlashDeck, buildTrapQuiz, applyCardResult, renderCardFace } from '../session-builder.js';
 
 // ------------------------------------------------------------------
 // Mode Nomade : révisions sans papier ni crayon, utilisables à une main.
@@ -292,13 +292,7 @@ function renderFlashScreen(container, rerenderMath) {
   container.innerHTML = `
     <div class="nomad-shell">
       ${topbarHTML()}
-      <div class="flip-card">
-        <span class="flip-kind">${card.kindLabel} • ${esc(card.chapitreTitre)}</span>
-        <div class="flip-front">${card.front}</div>
-        ${card.amorce ? `<div class="flip-amorce">${card.amorce}</div>` : ''}
-        <p class="small muted" style="margin-top: 0.5rem;">Notion : ${card.notionTitre}</p>
-        ${run.revealed ? `<div class="flip-back">${card.back}</div>` : ''}
-      </div>
+      <div class="flip-card">${renderCardFace(card, run.revealed)}</div>
 
       <div class="nomad-action-bar">
         ${run.revealed ? `
@@ -306,7 +300,7 @@ function renderFlashScreen(container, rerenderMath) {
             <button type="button" class="btn-eval eval-no" data-flash-eval="no">❌ À revoir demain</button>
             <button type="button" class="btn-eval eval-yes" data-flash-eval="yes">✅ Maîtrisé</button>
           </div>`
-          : '<button type="button" class="btn-primary btn-wide" id="btn-flash-reveal">Révéler l\'énoncé exact</button>'}
+          : '<button type="button" class="btn-primary btn-wide" id="btn-flash-reveal">Révéler la réponse</button>'}
       </div>
     </div>
   `;

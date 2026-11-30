@@ -555,8 +555,22 @@
   min-height: 180px;
 }
 .flip-card .flip-kind { font-size: 0.78rem; font-weight: 600; color: var(--primary); }
-.flip-card .flip-front { font-size: 1.2rem; font-weight: 600; margin: 0.4rem 0 0.25rem; }
-.flip-card .flip-amorce { color: var(--text-muted); font-size: 1rem; }
+.flip-card .flip-title { font-size: 1.1rem; font-weight: 700; margin: 0.3rem 0 0.1rem; }
+.flip-card .flip-consigne { font-size: 0.85rem; color: var(--text-muted); font-style: italic; margin-bottom: 0.6rem; }
+.flip-card .flip-front { font-size: 1.1rem; line-height: 1.7; overflow-x: auto; }
+.cloze {
+  display: inline-block;
+  min-width: 3.5rem;
+  padding: 0 0.5rem;
+  border-bottom: 3px dashed var(--primary);
+  background: var(--primary-light);
+  border-radius: 4px;
+  color: var(--primary);
+  font-weight: 700;
+  text-align: center;
+}
+.flip-card .flip-answer-label { font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--primary); margin: 0.4rem 0 0.2rem; }
+.flip-card .flip-answer { font-weight: 600; margin-bottom: 0.6rem; padding: 0.5rem 0.7rem; background: #ecfdf5; border-left: 4px solid var(--status-mastered); border-radius: 6px; }
 .flip-card .flip-back {
   margin-top: 1rem;
   padding: 1rem;

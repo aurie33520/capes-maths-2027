@@ -1,4 +1,4 @@
-const CACHE_NAME = 'capes-maths-v4';
+const CACHE_NAME = 'capes-maths-v5';
 
 // Fichiers de l'application (même origine) : mis en cache à l'installation
 const ASSETS_TO_CACHE = [
@@ -14,6 +14,9 @@ const ASSETS_TO_CACHE = [
   './js/store.js',
   './js/planner.js',
   './js/session-builder.js',
+  './js/state-merge.js',
+  './js/sync.js',
+  './js/sync-config.js',
   './js/views/dashboard.js',
   './js/views/syllabus.js',
   './js/views/exercises.js',
@@ -60,6 +63,10 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET') return;
+
+  // Seuls l'application et KaTeX sont mis en cache : Supabase (données, authentification) ne l'est jamais
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin && !url.hostname.endsWith('jsdelivr.net')) return;
 
   event.respondWith(
     fetch(request)

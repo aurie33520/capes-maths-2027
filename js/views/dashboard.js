@@ -3,7 +3,8 @@ import {
   getTodayContext, getMonths, getWeekCompletion, recalculateSchedule, resetSchedule,
   setPlanMode, PLAN_MODES, formatRange, formatDateShort, WEEKS_COUNT
 } from '../planner.js';
-import { buildExpressSession, finishExpressSession, applyCardResult, EXPRESS_DURATIONS } from '../session-builder.js';
+import { getSyncStatus } from '../sync.js';
+import { buildExpressSession, finishExpressSession, applyCardResult, renderCardFace, EXPRESS_DURATIONS } from '../session-builder.js';
 
 // ------------------------------------------------------------------
 // Constantes d'affichage
@@ -93,6 +94,21 @@ export function renderDashboard(container, rerenderMath) {
 // ==================================================================
 // ACCUEIL
 // ==================================================================
+
+function syncLineHTML() {
+  const st = getSyncStatus();
+  if (!st.configured) return '';
+  if (!st.loggedIn) {
+    return '<p class="small"><button type="button" class="link-btn" id="sync-login-link">☁️ Connecte-toi pour synchroniser tes appareils</button></p>';
+  }
+  const when = st.lastSyncAt
+    ? new Date(st.lastSyncAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
+    : null;
+  if (st.state === 'syncing') return '<p class="small muted">☁️ Synchronisation…</p>';
+  if (st.state === 'offline') return '<p class="small muted">☁️ Hors-ligne : synchronisation reportée</p>';
+  if (st.state === 'error') return `<p class="small" style="color: var(--status-review);">☁️ Synchro : ${esc(st.error)}</p>`;
+  return `<p class="small muted">☁️ ${when ? `Synchronisé à ${when}` : 'Synchronisation activée'}</p>`;
+}
 
 function heroHTML(ctx) {
   const { pace, month, week, catchUp, phase } = ctx;
@@ -373,6 +389,7 @@ function renderHome(container, rerenderMath) {
     <div class="page-header">
       <h1>Tableau de bord</h1>
       <p>Suivi guidé de ta préparation au CAPES externe 2027.</p>
+      ${syncLineHTML()}
     </div>
 
     ${heroHTML(ctx)}
@@ -444,6 +461,9 @@ function renderHome(container, rerenderMath) {
 
 function bindHome(container, rerenderMath) {
   const rerender = () => renderDashboard(container, rerenderMath);
+
+  const syncLink = document.getElementById('sync-login-link');
+  if (syncLink) syncLink.addEventListener('click', () => store.navigate('parametres'));
 
   // Accès direct aux notions / exercices
   container.querySelectorAll('[data-open-notion]').forEach(el => {
@@ -704,19 +724,14 @@ function renderRun(container, rerenderMath) {
 function cardStepHTML(step) {
   const { card } = step;
   return `
-    <div class="flip-card">
-      <span class="flip-kind">${card.kindLabel} • ${esc(card.chapitreTitre)}</span>
-      <div class="flip-front">${card.front}</div>
-      ${card.amorce ? `<div class="flip-amorce">${card.amorce}</div>` : ''}
-      ${run.ui.revealed ? `<div class="flip-back">${card.back}</div>` : ''}
-    </div>
+    <div class="flip-card">${renderCardFace(card, run.ui.revealed)}</div>
 
     ${run.ui.revealed ? `
       <div class="self-eval">
         <button type="button" class="btn-eval eval-no" data-card-eval="no">❌ À revoir demain</button>
         <button type="button" class="btn-eval eval-yes" data-card-eval="yes">✅ Maîtrisé</button>
       </div>`
-      : `<button type="button" class="btn-primary btn-wide" id="btn-reveal">Révéler l'énoncé exact</button>`}
+      : `<button type="button" class="btn-primary btn-wide" id="btn-reveal">Révéler la réponse</button>`}
 
     <p style="text-align: center; margin-top: 0.75rem;"><button type="button" class="link-btn small" id="btn-skip">Passer cette étape</button></p>
   `;
